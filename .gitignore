@@ -31,3 +31,4 @@ npm-debug.log*
 *.pcapng
 *.sqlite
 *.db
+dummy.js
