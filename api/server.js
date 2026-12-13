@@ -55,3 +55,28 @@ app.delete("/users/:id",(req,res) =>{
 app.listen(PORT,()=>{
     console.log(`API running at http://localhost:${PORT}`);
 });
+
+
+// ==========================================
+// TEST-ONLY SENSITIVE DATA ENDPOINT
+// ==========================================
+
+// Accept synthetic sensitive data and echo it back.
+// This allows testing both request and response body inspection.
+// Do not expose this endpoint in a production deployment.
+
+app.post("/test/sensitive-data/:id", (req, res) => {
+    const sensitiveData = req.body.sensitive_data;
+
+    if (!sensitiveData) {
+        return res.status(400).json({
+            error: "Missing sensitive_test_data"
+        });
+    }
+
+    res.status(200).json({
+        test: true,
+        user_id: req.params.id,
+        sensitive_data: sensitiveData
+    });
+});
