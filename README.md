@@ -24,8 +24,30 @@ Both components operate on the same extracted HTTP transaction dataset.
 The objective is to turn packet-level input into structured HTTP-level information that can be inspected through a browser-based dashboard.
 
 ---
+## 2. Dashboard Preview
 
-## 2. Problem Selection and Scope
+The application provides a browser-based interface for uploading PCAP files and inspecting the resulting traffic and security analysis.
+
+### 2.1 PCAP Upload Interface
+
+The landing page accepts `.pcap` and `.pcapng` files through a drag-and-drop interface or the file browser. The uploaded capture is processed locally by the analysis pipeline.
+
+![PCAP Upload Interface](1.png)
+
+### 2.2 Traffic Analytics Dashboard
+
+The traffic dashboard presents the extracted HTTP metrics, including request throughput, latency statistics, HTTP method distribution, response status codes, endpoint distribution, and payload volume.
+
+![Traffic Analytics Dashboard](2.png)
+
+### 2.3 Security Analytics Dashboard
+
+The security dashboard presents sensitive-data exposure findings, burst detection results, and request classification. It also exposes validation metrics for flagged transactions and reconstructed body chunks.
+
+![Security Analytics Dashboard](3.png)
+
+___
+## 3. Problem Selection and Scope
 
 I initially approached the problem from the perspective of **sensitive-data exposure**: inspecting API traffic to identify information that should not be transmitted or exposed through request and response bodies.
 
@@ -58,7 +80,7 @@ The analyzer therefore needs to move through several stages:
 
 ---
 
-## 3. Processing Model: Packets vs. HTTP Transactions
+## 4. Processing Model: Packets vs. HTTP Transactions
 
 A PCAP is a record of captured network packets. It is not a ready-made list of complete HTTP requests and responses.
 
@@ -79,7 +101,7 @@ This distinction influenced the choice of analysis tool.
 
 ---
 
-## 4. Protocol Extraction: TShark to Zeek
+## 5. Protocol Extraction: TShark to Zeek
 
 ### Initial exploration: TShark
 
@@ -119,9 +141,9 @@ Zeek handles protocol analysis and provides structured records. The application-
 
 ---
 
-## 5. HTTP Transaction Construction and Body Reconstruction
+## 6. HTTP Transaction Construction and Body Reconstruction
 
-### 5.1 Transaction identity
+### 6.1 Transaction identity
 
 The analyzer identifies an HTTP transaction using:
 
@@ -134,7 +156,7 @@ Here:
 
 This is important because one TCP connection can carry multiple HTTP transactions.
 
-### 5.2 Body records
+### 6.2 Body records
 
 The custom body log provides body chunks with fields including:
 
@@ -146,7 +168,7 @@ The custom body log provides body chunks with fields including:
 
 The body records do not contain `trans_depth`. Therefore, the analyzer cannot directly join a body record to a transaction using the complete transaction key.
 
-### 5.3 Timestamp-based association
+### 6.3 Timestamp-based association
 
 To associate body chunks with transactions, the analyzer uses the connection UID and timestamps.
 
@@ -165,7 +187,7 @@ The timestamp lookup uses Python's `bisect_right` to locate the appropriate tran
 
 The resulting body data is used by the security analysis to inspect request and response contents.
 
-### 5.4 Reconstruction validation
+### 6.4 Reconstruction validation
 
 The analyzer tracks body-mapping information, including:
 
@@ -186,11 +208,11 @@ For example, pipelined or overlapping transactions can make timestamp-only corre
 
 ---
 
-## 6. Traffic Analytics
+## 7. Traffic Analytics
 
 Traffic analytics are calculated from the HTTP transaction records extracted by Zeek.
 
-### 6.1 Request overview
+### 7.1 Request overview
 
 The analyzer calculates:
 
@@ -210,7 +232,7 @@ requests_per_second = total_requests / observed_duration_seconds
 
 This represents the average request rate across the observed capture interval. It is not a measurement of peak instantaneous throughput.
 
-### 6.2 HTTP method distribution
+### 7.2 HTTP method distribution
 
 The analyzer counts transactions by HTTP method and calculates each method's percentage of total requests.
 
@@ -224,7 +246,7 @@ The generated test traffic includes:
 
 The method distribution provides a breakdown of the API operations observed in the capture.
 
-### 6.3 Endpoint distribution
+### 7.3 Endpoint distribution
 
 Requests are grouped by endpoint.
 
@@ -246,13 +268,13 @@ This prevents each resource ID from appearing as a separate endpoint in the dash
 
 The analyzer also calculates method-to-endpoint distributions, allowing the same route to be examined by HTTP method.
 
-### 6.4 HTTP status distribution
+### 7.4 HTTP status distribution
 
 The analyzer counts observed HTTP response status codes.
 
 This provides a breakdown of the responses recorded in the capture and helps identify the frequency of different response classes and codes.
 
-### 6.5 Latency statistics
+### 7.5 Latency statistics
 
 Latency metrics are obtained from the Zeek latency records and summarised by the Python analysis pipeline.
 
@@ -274,7 +296,7 @@ For example, a low average latency does not necessarily mean that all requests a
 
 The analyzer also reports the number of latency records, allowing it to be compared with the number of HTTP transactions.
 
-### 6.6 Traffic volume
+### 7.6 Traffic volume
 
 The analyzer calculates:
 
@@ -288,7 +310,7 @@ They should not be interpreted as total network-layer traffic volume, which woul
 
 ---
 
-## 7. Security Analytics
+## 8. Security Analytics
 
 The security pipeline currently implements two checks:
 
@@ -297,7 +319,7 @@ The security pipeline currently implements two checks:
 
 These checks operate on the HTTP transactions and reconstructed bodies produced by the earlier processing stages.
 
-### 7.1 Sensitive-data exposure
+### 8.1 Sensitive-data exposure
 
 The analyzer scans reconstructed request and response bodies for configured synthetic sensitive-data patterns.
 
@@ -322,7 +344,7 @@ The overall sensitive-data transaction count uses unique transaction identities.
 
 **Scope:** This is pattern-based detection against configured synthetic formats. It is not a general-purpose sensitive-data discovery engine and does not establish whether a real value belongs to an actual person.
 
-### 7.2 Burst detection
+### 8.2 Burst detection
 
 Burst detection identifies actors whose observed request rate exceeds a configured threshold.
 
@@ -362,7 +384,7 @@ In other words, this implementation detects a high average rate across the actor
 
 A stronger implementation would use sliding or tumbling time windows and evaluate request rates within each window.
 
-### 7.3 Classification and overlap validation
+### 8.3 Classification and overlap validation
 
 A transaction can match more than one security check.
 
@@ -390,7 +412,7 @@ The dashboard exposes the classification and overlap information as part of its 
 
 ---
 
-## 8. Traffic Generation and Testing
+## 9. Traffic Generation and Testing
 
 The analyzer was tested using custom traffic generators rather than relying exclusively on arbitrary external PCAP files.
 
@@ -405,7 +427,7 @@ load-generator/
 
 The purpose of these scripts is to create controlled API workloads with known characteristics. This makes it possible to generate a capture, analyse it, and compare the resulting metrics and detections with the scenario that was configured.
 
-### 8.1 Valid traffic
+### 9.1 Valid traffic
 
 `valid-traffic.js` generates ordinary API interactions.
 
@@ -418,7 +440,7 @@ The resulting requests provide a baseline for measuring:
 - Observed latency.
 - Overall request throughput.
 
-### 8.2 Invalid traffic
+### 9.2 Invalid traffic
 
 `invalid-traffic.js` generates traffic intended to exercise the security checks.
 
@@ -426,7 +448,7 @@ This includes synthetic sensitive-data markers and actor identifiers that allow 
 
 Using synthetic values makes the test reproducible without introducing actual personal information into the capture.
 
-### 8.3 Aggregate traffic generation
+### 9.3 Aggregate traffic generation
 
 `aggregate-traffic.js` combines the generated traffic scenarios into a larger workload.
 
@@ -440,7 +462,7 @@ node load-generator/aggregate-traffic.js \
 
 This configures a workload of 1,000 requests with a 10% invalid-traffic proportion.
 
-### 8.4 Why generate traffic instead of testing with a few requests?
+### 9.4 Why generate traffic instead of testing with a few requests?
 
 A small number of manually issued requests is not sufficient to exercise the full analysis pipeline meaningfully.
 
@@ -459,11 +481,11 @@ The resulting latency and throughput values are measurements of the test environ
 
 ---
 
-## 9. Application Architecture
+## 10. Application Architecture
 
 The implementation is split into a frontend, an Express backend, and a Python analysis engine.
 
-### 9.1 Frontend
+### 10.1 Frontend
 
 The frontend is implemented using HTML, CSS, and JavaScript.
 
@@ -488,7 +510,7 @@ Its responsibilities include:
 
 The dashboard uses green for valid traffic and red for flagged traffic. Its classification donut chart displays the valid and flagged proportions, with the corresponding counts shown when a segment is hovered over.
 
-### 9.2 Backend
+### 10.2 Backend
 
 The backend uses Node.js and Express.
 
@@ -508,7 +530,7 @@ The backend is responsible for:
 
 The frontend is served from the project's `frontend` directory.
 
-### 9.3 Analysis engine
+### 10.3 Analysis engine
 
 The analysis engine is implemented in Python.
 
@@ -537,7 +559,7 @@ The analysis engine is responsible for:
 - Validating flagged-transaction counts.
 - Producing structured JSON output.
 
-### 9.4 Processing flow
+### 10.4 Processing flow
 
 ```text
                   PCAP / PCAPNG
@@ -596,7 +618,7 @@ The analysis engine is responsible for:
 
 Traffic analytics and security analytics use the same underlying HTTP transaction dataset. They are separate processing stages over the same extracted activity, not independent packet-capture passes.
 
-### 9.5 Output structure
+### 10.5 Output structure
 
 The analyzer returns a structured result containing the capture information and two main analytics sections:
 
@@ -627,9 +649,9 @@ The frontend consumes this response to populate the dashboard.
 
 ---
 
-## 10. Future Work
+## 11. Future Work
 
-### 10.1 SQL Injection Detection
+### 11.1 SQL Injection Detection
 
 SQL injection detection was considered as an additional security check but was not implemented in the current version.
 
@@ -663,19 +685,19 @@ This would add another detection component to the existing security analytics pi
 
 Pattern matching alone would still be heuristic. A more robust detector would require contextual validation and potentially SQL-aware parsing or application-level query instrumentation.
 
-### 10.2 Improved burst detection
+### 11.2 Improved burst detection
 
 The current burst detector calculates an average rate over the interval between an actor's first and last observed requests.
 
 A sliding-window or fixed-window approach could detect concentrated bursts that are diluted by a longer observation interval.
 
-### 10.3 Stronger body-to-transaction correlation
+### 11.3 Stronger body-to-transaction correlation
 
 The current implementation uses timestamp-based association for body chunks.
 
 Future work could improve correlation for pipelined or overlapping transactions and other connection patterns where timestamps alone are insufficient.
 
-### 10.4 Additional security checks
+### 11.4 Additional security checks
 
 Other possible extensions include:
 
@@ -686,7 +708,7 @@ Other possible extensions include:
 - Additional sensitive-data formats.
 - Suspicious endpoint-access patterns.
 
-### 10.5 Additional dashboard analysis
+### 11.5 Additional dashboard analysis
 
 Potential dashboard extensions include:
 
@@ -699,7 +721,7 @@ Potential dashboard extensions include:
 
 ---
 
-## 11. Limitations
+## 12. Limitations
 
 The current implementation has the following limitations:
 
@@ -714,7 +736,7 @@ The current implementation has the following limitations:
 
 ---
 
-## 12. Running the Application
+## 13. Running the Application
 
 The backend entry point is:
 
@@ -750,7 +772,7 @@ The application requires the relevant Node.js, Python, and Zeek dependencies to 
 
 ---
 
-## 13. Summary
+## 14. Summary
 
 The PCAP Analyzer processes captured network traffic into structured HTTP transactions and uses those transactions for both performance analysis and selected security checks.
 
