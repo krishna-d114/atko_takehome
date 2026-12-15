@@ -1,0 +1,172 @@
+{
+  "file": "traffic-fresh.pcap",
+  "traffic_analytics": {
+    "overview": {
+      "total_requests": 1000,
+      "completed_requests": 1000,
+      "incomplete_requests": 0,
+      "observed_duration_seconds": 0.0955,
+      "requests_per_second": 10471.31
+    },
+    "methods": {
+      "PUT": {
+        "count": 56,
+        "percentage": 5.6
+      },
+      "PATCH": {
+        "count": 93,
+        "percentage": 9.3
+      },
+      "DELETE": {
+        "count": 54,
+        "percentage": 5.4
+      },
+      "POST": {
+        "count": 150,
+        "percentage": 15.0
+      },
+      "GET": {
+        "count": 647,
+        "percentage": 64.7
+      }
+    },
+    "endpoints": {
+      "/users/:id": 493,
+      "/test/sensitive-data/50002": 1,
+      "/test/sensitive-data/50001": 1,
+      "/test/sensitive-data/50004": 1,
+      "/test/sensitive-data/50003": 1,
+      "/test/sensitive-data/50005": 1,
+      "/users": 403,
+      "/users/4?actor_id=burst-user-04": 25,
+      "/users/1?actor_id=burst-user-01": 36,
+      "/test/sensitive-data/50006": 1,
+      "/test/sensitive-data/50007": 1,
+      "/test/sensitive-data/50008": 1,
+      "/test/sensitive-data/50009": 1,
+      "/test/sensitive-data/50010": 1,
+      "/users/5?actor_id=burst-user-05": 24,
+      "/test/sensitive-data/50011": 1,
+      "/test/sensitive-data/50012": 1,
+      "/test/sensitive-data/50013": 1,
+      "/test/sensitive-data/50014": 1,
+      "/test/sensitive-data/50015": 1,
+      "/test/sensitive-data/50016": 1,
+      "/test/sensitive-data/50017": 1,
+      "/test/sensitive-data/50018": 1,
+      "/test/sensitive-data/50019": 1
+    },
+    "method_endpoints": {
+      "PUT /users/:id": 56,
+      "PATCH /users/:id": 93,
+      "DELETE /users/:id": 54,
+      "POST /test/sensitive-data/50002": 1,
+      "POST /test/sensitive-data/50001": 1,
+      "POST /test/sensitive-data/50004": 1,
+      "POST /test/sensitive-data/50003": 1,
+      "POST /test/sensitive-data/50005": 1,
+      "GET /users/:id": 290,
+      "GET /users": 272,
+      "GET /users/4?actor_id=burst-user-04": 25,
+      "GET /users/1?actor_id=burst-user-01": 36,
+      "POST /users": 131,
+      "POST /test/sensitive-data/50006": 1,
+      "POST /test/sensitive-data/50007": 1,
+      "POST /test/sensitive-data/50008": 1,
+      "POST /test/sensitive-data/50009": 1,
+      "POST /test/sensitive-data/50010": 1,
+      "GET /users/5?actor_id=burst-user-05": 24,
+      "POST /test/sensitive-data/50011": 1,
+      "POST /test/sensitive-data/50012": 1,
+      "POST /test/sensitive-data/50013": 1,
+      "POST /test/sensitive-data/50014": 1,
+      "POST /test/sensitive-data/50015": 1,
+      "POST /test/sensitive-data/50016": 1,
+      "POST /test/sensitive-data/50017": 1,
+      "POST /test/sensitive-data/50018": 1,
+      "POST /test/sensitive-data/50019": 1
+    },
+    "statuses": {
+      "200": 815,
+      "204": 54,
+      "201": 131
+    },
+    "traffic": {
+      "request_body_bytes": 12540,
+      "response_body_bytes": 1218062,
+      "total_body_bytes": 1230602
+    },
+    "latency": {
+      "count": 1000,
+      "average_ms": 1.409,
+      "min_ms": 0.032,
+      "max_ms": 34.49,
+      "p50_ms": 0.393,
+      "p90_ms": 3.116,
+      "p95_ms": 5.704,
+      "p99_ms": 20.13
+    },
+    "validation": {
+      "http_transactions": 1000,
+      "latency_records": 1000,
+      "counts_match": true
+    }
+  },
+  "security_analytics": {
+    "overview": {
+      "total_requests": 1000,
+      "valid_requests": 896,
+      "flagged_requests": 104
+    },
+    "sensitive_data": {
+      "total": 19,
+      "request_body_matches": 19,
+      "response_body_matches": 19,
+      "types": {
+        "email": 7,
+        "phone": 6,
+        "ssn": 6
+      }
+    },
+    "burst_detection": {
+      "burst_requests": 85,
+      "flagged_users": 3,
+      "requests_from_flagged_users": 85,
+      "threshold_requests_per_second": 25.0,
+      "actors": {
+        "burst-user-01": {
+          "requests": 36,
+          "elapsed_seconds": 0.047946,
+          "requests_per_second": 729.99,
+          "rate_is_infinite": false,
+          "flagged": true
+        },
+        "burst-user-04": {
+          "requests": 25,
+          "elapsed_seconds": 0.037181,
+          "requests_per_second": 645.49,
+          "rate_is_infinite": false,
+          "flagged": true
+        },
+        "burst-user-05": {
+          "requests": 24,
+          "elapsed_seconds": 0.046109,
+          "requests_per_second": 498.82,
+          "rate_is_infinite": false,
+          "flagged": true
+        }
+      }
+    },
+    "validation": {
+      "invalid_union": 104,
+      "category_overlap": 0,
+      "total_classified": 1000
+    },
+    "body_reconstruction": {
+      "mapped_chunks": 1789,
+      "orphan_chunks": 0,
+      "request_chunks": 299,
+      "response_chunks": 1490
+    }
+  }
+}

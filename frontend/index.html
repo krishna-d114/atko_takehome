@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b111a" />
+  <title>PCAP Traffic &amp; Security Analyzer</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="PCAP Analyzer home">
+        <span class="brand-mark">A</span>
+        <span class="brand-copy">
+          <span class="eyebrow">NETWORK SECURITY</span>
+          <strong>PCAP Analyzer</strong>
+        </span>
+      </a>
+      <span class="local-tag"><span class="live-dot"></span> LOCAL ANALYSIS</span>
+    </header>
+
+    <section class="intro">
+      <div class="intro-copy">
+        <p class="eyebrow traffic-eyebrow">TRAFFIC INSPECTION</p>
+        <h1>Understand what is happening<br class="desktop-break" /> inside your API traffic.</h1>
+        <p class="muted">Inspect API performance, understand request patterns, and identify sensitive-data exposure or unusual traffic bursts.</p>
+      </div>
+      <div class="intro-mark" aria-hidden="true">
+        <div class="intro-orbit orbit-one"></div>
+        <div class="intro-orbit orbit-two"></div>
+        <div class="shield-mark"><span>✓</span></div>
+      </div>
+    </section>
+
+    <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a PCAP file">
+      <div class="upload-symbol" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <path d="M14 34.5H11.5C6.8 34.5 3 30.7 3 26s3.8-8.5 8.5-8.5c1.1 0 2.2.2 3.2.6C16.5 11.6 21.6 7 27.8 7c7.2 0 13 5.8 13 13v.6c2.6 1.2 4.2 3.8 4.2 6.7 0 4-3.2 7.2-7.2 7.2H34" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M24 41V22m0 0-7 7m7-7 7 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="upload-copy">
+        <h2>Drop your PCAP file here</h2>
+        <p class="muted">or <button id="browseButton" class="text-button" type="button">browse files</button></p>
+        <p class="file-hint">PCAP / PCAPNG <span>·</span> Max 100 MB</p>
+      </div>
+      <span class="upload-side-note">PRIVATE · PROCESSED LOCALLY</span>
+      <input id="fileInput" type="file" accept=".pcap,.pcapng,application/vnd.tcpdump.pcap" hidden />
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite">Waiting for a file.</div>
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <section id="results" class="results" hidden>
+      <div class="results-heading">
+        <div class="file-heading">
+          <span class="file-icon" aria-hidden="true">▤</span>
+          <div>
+            <p class="eyebrow">ANALYSIS RESULTS</p>
+            <h2 id="resultFilename">—</h2>
+          </div>
+        </div>
+        <button id="resetButton" class="secondary-button" type="button">
+          <span aria-hidden="true">↻</span> Analyze another
+        </button>
+      </div>
+
+      <!-- TRAFFIC ANALYTICS -->
+      <section class="analytics-section traffic-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow traffic-eyebrow">01 / TRAFFIC OVERVIEW</p>
+            <h2>Traffic analytics</h2>
+          </div>
+          <span class="section-state traffic-state"><span class="state-dot"></span> NORMAL TRAFFIC</span>
+        </div>
+
+        <div class="metric-grid">
+          <article class="metric-card traffic-card">
+            <div class="metric-topline"><span class="metric-icon green-icon">↗</span><span class="metric-kicker">VOLUME</span></div>
+            <p>Completed requests</p>
+            <strong id="completedRequests">—</strong>
+            <span>Completed HTTP transactions</span>
+          </article>
+          <article class="metric-card traffic-card">
+            <div class="metric-topline"><span class="metric-icon green-icon">⌁</span><span class="metric-kicker">THROUGHPUT</span></div>
+            <p>Requests per second</p>
+            <strong id="requestsPerSecond">—</strong>
+            <span>Observed request rate</span>
+          </article>
+          <article class="metric-card traffic-card">
+            <div class="metric-topline"><span class="metric-icon green-icon">◷</span><span class="metric-kicker">PERFORMANCE</span></div>
+            <p>Average latency</p>
+            <strong id="averageLatency">—</strong>
+            <span>Mean response time</span>
+          </article>
+          <article class="metric-card traffic-card">
+            <div class="metric-topline"><span class="metric-icon green-icon">▤</span><span class="metric-kicker">PAYLOAD</span></div>
+            <p>Total body traffic</p>
+            <strong id="totalBodyBytes">—</strong>
+            <span>Request + response bodies</span>
+          </article>
+        </div>
+
+        <div class="content-grid">
+          <article class="panel traffic-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">TRAFFIC VOLUME</p><h3>Request and response bytes</h3></div>
+              <span class="panel-icon green-icon">⇅</span>
+            </div>
+            <div class="type-list">
+              <div class="type-row"><span>Request body bytes</span><strong id="requestBytes">—</strong></div>
+              <div class="type-row"><span>Response body bytes</span><strong id="responseBytes">—</strong></div>
+              <div class="type-row total-row"><span>Total body bytes</span><strong id="bodyBytes">—</strong></div>
+              <div class="type-row"><span>Capture duration</span><strong id="captureDuration">—</strong></div>
+            </div>
+          </article>
+
+          <article class="panel traffic-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">LATENCY DISTRIBUTION</p><h3>Response time percentiles</h3></div>
+              <span class="panel-icon green-icon">◷</span>
+            </div>
+            <div class="type-list latency-list">
+              <div class="type-row"><span>Minimum</span><strong id="latencyMin">—</strong></div>
+              <div class="type-row"><span>Maximum</span><strong id="latencyMax">—</strong></div>
+              <div class="type-row"><span>P50</span><strong id="latencyP50">—</strong></div>
+              <div class="type-row"><span>P90</span><strong id="latencyP90">—</strong></div>
+              <div class="type-row"><span>P95</span><strong id="latencyP95">—</strong></div>
+              <div class="type-row"><span>P99</span><strong id="latencyP99">—</strong></div>
+            </div>
+            <p class="muted tiny validation-note" id="latencyValidation">Latency validation pending.</p>
+          </article>
+        </div>
+
+        <div class="content-grid">
+          <article class="panel traffic-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">HTTP METHODS</p><h3>Method distribution</h3></div>
+              <span class="panel-icon green-icon">▥</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Method</th><th>Requests</th><th>Share</th></tr></thead>
+                <tbody id="methodRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel traffic-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">HTTP RESPONSES</p><h3>Status code distribution</h3></div>
+              <span class="panel-icon green-icon">⌁</span>
+            </div>
+            <div id="statusList" class="data-list status-list">
+              <p class="muted small">No status codes found.</p>
+            </div>
+          </article>
+        </div>
+
+        <article class="panel traffic-panel endpoint-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">API SURFACE</p><h3>Top endpoints</h3></div>
+            <span class="panel-icon green-icon">⌗</span>
+          </div>
+          <div id="endpointList" class="data-list endpoint-list">
+            <p class="muted small">No endpoints found.</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- SECURITY ANALYTICS -->
+      <section class="analytics-section security-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow security-eyebrow">02 / SECURITY INSPECTION</p>
+            <h2>Threat and exposure overview</h2>
+          </div>
+          <span class="section-state security-state"><span class="state-dot"></span> DETECTION RULES</span>
+        </div>
+
+        <div class="metric-grid">
+          <article class="metric-card security-card neutral-card">
+            <div class="metric-topline"><span class="metric-icon neutral-icon">◎</span><span class="metric-kicker">ANALYZED</span></div>
+            <p>Total requests</p>
+            <strong id="totalRequests">—</strong>
+            <span>HTTP transactions</span>
+          </article>
+          <article class="metric-card security-card valid-card">
+            <div class="metric-topline"><span class="metric-icon green-icon">✓</span><span class="metric-kicker">CLEAN</span></div>
+            <p>Valid requests</p>
+            <strong id="validRequests">—</strong>
+            <span>Not flagged by current rules</span>
+          </article>
+          <article class="metric-card security-card invalid-card">
+            <div class="metric-topline"><span class="metric-icon red-icon">!</span><span class="metric-kicker">FLAGGED</span></div>
+            <p>Flagged requests</p>
+            <strong id="flaggedRequests">—</strong>
+            <span>Sensitive + burst union</span>
+          </article>
+          <article class="metric-card security-card invalid-card">
+            <div class="metric-topline"><span class="metric-icon red-icon">⌁</span><span class="metric-kicker">BURST ACTORS</span></div>
+            <p>Flagged burst users</p>
+            <strong id="flaggedUsers">—</strong>
+            <span>Actors above threshold</span>
+          </article>
+        </div>
+
+        <div class="security-detail-grid">
+          <article class="panel security-panel donut-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">REQUEST CLASSIFICATION</p><h3>Valid vs. flagged traffic</h3></div>
+              <span class="panel-icon red-icon">◉</span>
+            </div>
+            <div class="donut-layout">
+              <div class="donut" id="validityDonut" role="img" aria-label="Request classification chart">
+                <svg viewBox="0 0 128 128" aria-hidden="true">
+                  <circle class="donut-track" cx="64" cy="64" r="51" pathLength="100"></circle>
+                  <circle id="validDonutSegment" class="donut-segment valid-segment" cx="64" cy="64" r="51" pathLength="100" stroke-dasharray="100 0" tabindex="0" role="button" aria-label="Valid requests"></circle>
+                  <circle id="invalidDonutSegment" class="donut-segment invalid-segment" cx="64" cy="64" r="51" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="-100" tabindex="0" role="button" aria-label="Flagged requests"></circle>
+                </svg>
+                <div class="donut-center" aria-live="polite">
+                  <strong id="donutCenterValue">—</strong>
+                  <span id="donutCenterLabel">TOTAL REQUESTS</span>
+                </div>
+              </div>
+              <div class="donut-legend">
+                <div class="legend-item">
+                  <span class="legend-swatch valid-swatch"></span>
+                  <span class="legend-copy"><strong>Valid requests</strong><small>Within current rules</small></span>
+                  <strong id="validLegendCount" class="legend-count">—</strong>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-swatch invalid-swatch"></span>
+                  <span class="legend-copy"><strong>Flagged requests</strong><small>Sensitive data or burst</small></span>
+                  <strong id="invalidLegendCount" class="legend-count">—</strong>
+                </div>
+                <p class="donut-hint">Hover over either segment to inspect its count.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel security-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">DETECTION 01</p><h3>Sensitive data exposure</h3></div>
+              <span class="count-pill red-pill" id="sensitiveTotal">0</span>
+            </div>
+            <p class="muted small">Unique transactions containing a configured synthetic sensitive-data marker.</p>
+            <div class="type-list">
+              <div class="type-row"><span>Email</span><strong id="emailCount">0</strong></div>
+              <div class="type-row"><span>Phone</span><strong id="phoneCount">0</strong></div>
+              <div class="type-row"><span>SSN</span><strong id="ssnCount">0</strong></div>
+            </div>
+            <p class="muted tiny validation-note" id="bodyMatches">Request matches: 0 · Response matches: 0</p>
+          </article>
+
+          <article class="panel security-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">DETECTION 02</p><h3>Burst behaviour</h3></div>
+              <span class="count-pill red-pill" id="burstTotal">0</span>
+            </div>
+            <p class="muted small">Actor request rates compared with the configured threshold.</p>
+            <p class="threshold" id="thresholdText">Threshold: — req/sec</p>
+            <div id="actorList" class="actor-list"><p class="muted small">No actor data.</p></div>
+          </article>
+        </div>
+
+        <article class="panel security-panel validation-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">PIPELINE CHECK</p><h3>Classification validation</h3></div>
+            <span id="validationStatus" class="valid-pill">—</span>
+          </div>
+          <div class="validation-stats">
+            <div><span>Invalid union</span><strong id="invalidUnion">—</strong></div>
+            <div><span>Category overlap</span><strong id="categoryOverlap">—</strong></div>
+            <div><span>Body chunks mapped</span><strong id="mappedChunks">—</strong></div>
+            <div><span>Unmatched chunks</span><strong id="orphanChunks">—</strong></div>
+          </div>
+        </article>
+      </section>
+    </section>
+
+    <footer class="footer">Akto take-home project <span>·</span> Local PCAP analysis</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

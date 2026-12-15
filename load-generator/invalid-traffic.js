@@ -1,283 +1,549 @@
+'use strict';
 
-const autocannon = require("autocannon");
+const http = require('node:http');
+const https = require('node:https');
+const { randomInt } = require('node:crypto');
 
-// ==========================================
-// CONFIGURATION
-// ==========================================
+const DEFAULT_BASE_URL = 'http://localhost:3000';
+const DEFAULT_ACTOR_POOL_SIZE = 7;
+const DEFAULT_MIN_BURST_USERS = 3;
+const DEFAULT_MAX_BURST_USERS = 7;
+const DEFAULT_MIN_BURST_REQUESTS = 20;
+const DEFAULT_MAX_BURST_REQUESTS = 40;
+const DEFAULT_MIN_SENSITIVE_REQUESTS = 10;
+const DEFAULT_BURST_CONCURRENCY = 5;
+const DEFAULT_SENSITIVE_CONCURRENCY = 5;
+const DEFAULT_TIMEOUT_MS = 5000;
 
-const BASE_URL = "http://localhost:3000";
-const CONNECTIONS = 10;
-
-// ==========================================
-// RANDOM HELPERS
-// ==========================================
-
-function randomInteger(min, max) {
-    return Math.floor(Math.random() * (max - min + 1)) + min;
+function assertIntegerInRange(name, value, min, max = Number.MAX_SAFE_INTEGER) {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new TypeError(`${name} must be an integer between ${min} and ${max}. Received: ${value}`);
+  }
 }
 
-function randomUserId() {
-    return randomInteger(1, 10000);
+function shuffle(items, randomIntFn = randomInt) {
+  const result = [...items];
+
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = randomIntFn(0, i + 1);
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
 }
 
-// ==========================================
-// SYNTHETIC SENSITIVE DATA
-// ==========================================
+/**
+ * Creates a request allocation whose totals always add up to invalidBudget.
+ * At least minBurstUsers actors send 20-40 requests each, while at least
+ * minSensitiveRequests are reserved for the sensitive-data test endpoint.
+ */
+function createInvalidTrafficPlan({
+  invalidBudget,
+  actorPoolSize = DEFAULT_ACTOR_POOL_SIZE,
+  minBurstUsers = DEFAULT_MIN_BURST_USERS,
+  maxBurstUsers = DEFAULT_MAX_BURST_USERS,
+  minBurstRequests = DEFAULT_MIN_BURST_REQUESTS,
+  maxBurstRequests = DEFAULT_MAX_BURST_REQUESTS,
+  minSensitiveRequests = DEFAULT_MIN_SENSITIVE_REQUESTS,
+  randomIntFn = randomInt,
+} = {}) {
+  assertIntegerInRange('invalidBudget', invalidBudget, 1);
+  assertIntegerInRange('actorPoolSize', actorPoolSize, 1, 100);
+  assertIntegerInRange('minBurstUsers', minBurstUsers, 1, actorPoolSize);
+  assertIntegerInRange('maxBurstUsers', maxBurstUsers, minBurstUsers, actorPoolSize);
+  assertIntegerInRange('minBurstRequests', minBurstRequests, 1);
+  assertIntegerInRange('maxBurstRequests', maxBurstRequests, minBurstRequests);
+  assertIntegerInRange('minSensitiveRequests', minSensitiveRequests, 1);
 
-// One type per user ID, giving approximately
-// equal distribution across the three types.
+  const maxUsersAllowedByBudget = Math.floor(
+    (invalidBudget - minSensitiveRequests) / minBurstRequests,
+  );
 
-function generateSensitiveValue(userId) {
-    const type = userId % 3;
+  const highestUserCount = Math.min(maxBurstUsers, maxUsersAllowedByBudget);
 
-    if (type === 0) {
-        return {
-            type: "email",
-            value: `synthetic.user.${userId}@example.test`
-        };
-    }
+  if (highestUserCount < minBurstUsers) {
+    const minimumRequired = minBurstUsers * minBurstRequests + minSensitiveRequests;
 
-    if (type === 1) {
-        return {
-            type: "phone",
-            value: `202-555-01${String(userId % 100).padStart(2, "0")}`
-        };
-    }
+    throw new Error(
+      `Invalid-request budget is too small for the requested experiment. ` +
+      `Need at least ${minimumRequired} invalid requests ` +
+      `(${minBurstUsers} users × ${minBurstRequests} burst requests, ` +
+      `plus ${minSensitiveRequests} sensitive-data requests); received ${invalidBudget}.`,
+    );
+  }
+
+  const actorPool = Array.from({ length: actorPoolSize }, (_, index) => {
+    const actorNumber = String(index + 1).padStart(2, '0');
 
     return {
-        type: "ssn",
-        value: `000-${String(userId % 100).padStart(2, "0")}-${String(userId % 10000).padStart(4, "0")}`
+      actorId: `burst-user-${actorNumber}`,
+      targetUserId: String(index + 1),
     };
+  });
+
+  const selectedUserCount = randomIntFn(minBurstUsers, highestUserCount + 1);
+  const selectedActors = shuffle(actorPool, randomIntFn).slice(0, selectedUserCount);
+
+  let remainingBudget = invalidBudget;
+
+  const burstUsers = selectedActors.map((actor, index) => {
+    const usersStillToAllocate = selectedUserCount - index - 1;
+
+    const requestsThatMustBeReserved =
+      usersStillToAllocate * minBurstRequests + minSensitiveRequests;
+
+    const highestAllowedForThisUser = Math.min(
+      maxBurstRequests,
+      remainingBudget - requestsThatMustBeReserved,
+    );
+
+    const requestCount = randomIntFn(
+      minBurstRequests,
+      highestAllowedForThisUser + 1,
+    );
+
+    remainingBudget -= requestCount;
+
+    return {
+      ...actor,
+      requests: requestCount,
+    };
+  });
+
+  const burstRequests = burstUsers.reduce(
+    (sum, actor) => sum + actor.requests,
+    0,
+  );
+
+  const sensitiveRequests = remainingBudget;
+
+  if (burstRequests + sensitiveRequests !== invalidBudget) {
+    throw new Error(
+      'Internal allocation error: invalid traffic allocation does not add up.',
+    );
+  }
+
+  return {
+    invalidBudget,
+    actorPoolSize,
+    selectedBurstUsers: burstUsers.length,
+    burstRequests,
+    sensitiveRequests,
+    burstUsers,
+  };
 }
 
-// ==========================================
-// GENERIC AUTOCANNON RUNNER
-// ==========================================
+function makeSensitiveValue(type, sequence) {
+  const numericId = 50000 + sequence;
 
-function runTraffic({
-    amount,
-    connections,
-    setupRequest,
-    onResponse,
-    showProgress = true
+  switch (type) {
+    case 'email':
+      return `synthetic.user.${numericId}@example.test`;
+
+    case 'phone':
+      // 202-555-0100 through 202-555-0199 are reserved fictional numbers.
+      return `202-555-01${String(numericId % 100).padStart(2, '0')}`;
+
+    case 'ssn':
+      // 000 is not a valid SSN area number; this is deliberately synthetic.
+      return `000-${String(numericId % 100).padStart(2, '0')}-${String(numericId % 10000).padStart(4, '0')}`;
+
+    default:
+      throw new TypeError(`Unsupported sensitive-data type: ${type}`);
+  }
+}
+
+function createAgent(baseUrl, maxSockets) {
+  const parsedBaseUrl = new URL(baseUrl);
+
+  if (parsedBaseUrl.protocol === 'https:') {
+    return new https.Agent({ keepAlive: true, maxSockets });
+  }
+
+  if (parsedBaseUrl.protocol === 'http:') {
+    return new http.Agent({ keepAlive: true, maxSockets });
+  }
+
+  throw new Error(`Unsupported URL protocol: ${parsedBaseUrl.protocol}`);
+}
+
+function sendRequest({
+  baseUrl,
+  path,
+  method,
+  body,
+  agent,
+  timeoutMs,
 }) {
-    if (amount === 0) {
-        return Promise.resolve({
-            completed: 0,
-            statusCounts: {},
-            errors: 0,
-            timeouts: 0
-        });
+  return new Promise((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let timeoutHandle;
+
+    const finish = (result) => {
+      if (settled) return;
+
+      settled = true;
+
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+      }
+
+      resolve(result);
+    };
+
+    let targetUrl;
+
+    try {
+      targetUrl = new URL(path, baseUrl);
+    } catch (error) {
+      finish({
+        kind: 'error',
+        error: `Invalid request URL: ${error.message}`,
+      });
+      return;
     }
 
-    const statusCounts = {};
+    const transport = targetUrl.protocol === 'https:' ? https : http;
 
-    const trackedOnResponse = (status, body, context) => {
+    const headers = {
+      Accept: 'application/json',
+    };
+
+    let requestBody;
+
+    if (body !== undefined && body !== null) {
+      requestBody = typeof body === 'string' ? body : JSON.stringify(body);
+
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(requestBody);
+    }
+
+    let request;
+
+    try {
+      request = transport.request(
+        targetUrl,
+        {
+          method,
+          headers,
+          agent,
+        },
+        (response) => {
+          response.on('data', () => {});
+
+          response.once('aborted', () => {
+            finish({
+              kind: 'error',
+              error: 'Response was aborted before completion.',
+            });
+          });
+
+          response.once('error', (error) => {
+            finish({
+              kind: 'error',
+              error: error.message,
+            });
+          });
+
+          response.once('end', () => {
+            finish({
+              kind: 'response',
+              statusCode: response.statusCode || 0,
+            });
+          });
+        },
+      );
+    } catch (error) {
+      finish({
+        kind: 'error',
+        error: error.message,
+      });
+      return;
+    }
+
+    timeoutHandle = setTimeout(() => {
+      timedOut = true;
+      request.destroy(
+        new Error(`Request timed out after ${timeoutMs} ms.`),
+      );
+    }, timeoutMs);
+
+    request.once('error', (error) => {
+      finish({
+        kind: timedOut ? 'timeout' : 'error',
+        error: error.message,
+      });
+    });
+
+    request.end(requestBody);
+  });
+}
+
+async function runRequestBatch({
+  requested,
+  concurrency,
+  buildRequest,
+  baseUrl,
+  agent,
+  timeoutMs,
+}) {
+  const statusCounts = {};
+  const errorSamples = [];
+
+  let nextIndex = 0;
+  let completed = 0;
+  let successfulResponses = 0;
+  let transportErrors = 0;
+  let timeouts = 0;
+
+  const workerCount = Math.min(requested, concurrency);
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const requestIndex = nextIndex;
+      nextIndex += 1;
+
+      if (requestIndex >= requested) {
+        return;
+      }
+
+      const requestSpec = buildRequest(requestIndex);
+
+      const result = await sendRequest({
+        baseUrl,
+        agent,
+        timeoutMs,
+        ...requestSpec,
+      });
+
+      if (result.kind === 'response') {
+        completed += 1;
+
+        const status = String(result.statusCode);
         statusCounts[status] = (statusCounts[status] || 0) + 1;
 
-        if (onResponse) {
-            onResponse(status, body, context);
+        if (result.statusCode >= 200 && result.statusCode < 300) {
+          successfulResponses += 1;
         }
-    };
+      } else if (result.kind === 'timeout') {
+        timeouts += 1;
 
-    return new Promise((resolve, reject) => {
-        const instance = autocannon({
-            url: BASE_URL,
-            connections,
-            pipelining: 1,
-            amount,
-
-            requests: [
-                {
-                    method: "GET",
-                    path: "/users",
-                    setupRequest,
-                    onResponse: trackedOnResponse
-                }
-            ]
-        }, (error, result) => {
-            if (error) {
-                return reject(error);
-            }
-
-            resolve({
-                completed: Object.values(statusCounts)
-                    .reduce((sum, count) => sum + count, 0),
-                statusCounts,
-                errors: result.errors,
-                timeouts: result.timeouts,
-                autocannonResult: result
-            });
-        });
-
-        if (showProgress) {
-            autocannon.track(instance, {
-                renderProgressBar: true,
-                renderResultsTable: false
-            });
+        if (errorSamples.length < 3) {
+          errorSamples.push(result.error);
         }
-    });
+      } else {
+        transportErrors += 1;
+
+        if (errorSamples.length < 3) {
+          errorSamples.push(result.error);
+        }
+      }
+    }
+  });
+
+  await Promise.all(workers);
+
+  return {
+    requested,
+    completed,
+    successfulResponses,
+    transportErrors,
+    timeouts,
+    statusCounts,
+    errorSamples,
+  };
 }
 
-// ==========================================
-// GENERATOR 1: SENSITIVE DATA
-// ==========================================
-
-async function generateSensitiveTraffic({
-    amount,
-    connections = CONNECTIONS,
-    showProgress = true
+async function runSensitiveTraffic({
+  amount,
+  baseUrl = DEFAULT_BASE_URL,
+  concurrency = DEFAULT_SENSITIVE_CONCURRENCY,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
-    let requestIndex = 0;
+  assertIntegerInRange('amount', amount, 0);
+  assertIntegerInRange('concurrency', concurrency, 1);
+  assertIntegerInRange('timeoutMs', timeoutMs, 1);
 
-    const typeCounts = {
-        email: 0,
-        phone: 0,
-        ssn: 0
-    };
+  const typeCounts = {
+    email: 0,
+    phone: 0,
+    ssn: 0,
+  };
 
-    const result = await runTraffic({
-        amount,
-        connections,
-        showProgress,
+  const types = ['email', 'phone', 'ssn'];
+  const agent = createAgent(baseUrl, concurrency);
 
-        setupRequest(request, context) {
-            const userId = randomUserId();
-            const sensitive = generateSensitiveValue(userId);
+  try {
+    const result = await runRequestBatch({
+      requested: amount,
+      concurrency,
+      baseUrl,
+      agent,
+      timeoutMs,
 
-            const scenario = {
-                userId,
-                sensitive
-            };
+      buildRequest: (index) => {
+        const type = types[index % types.length];
+        const sequence = index + 1;
+        const value = makeSensitiveValue(type, sequence);
 
-            context.currentScenario = scenario;
+        typeCounts[type] += 1;
 
-            typeCounts[sensitive.type]++;
+        const userId = String(50000 + sequence);
 
-            request.method = "POST";
-            request.path = `/test/sensitive-data/${userId}`;
-            request.headers = {
-                "content-type": "application/json"
-            };
+        return {
+          method: 'POST',
+          path: `/test/sensitive-data/${userId}`,
 
-            request.body = JSON.stringify({
-                user_id: userId,
-                sensitive_data: sensitive
-            });
-
-            requestIndex++;
-
-            return request;
-        }
+          body: {
+            user_id: userId,
+            sensitive_data: {
+              type,
+              value,
+            },
+          },
+        };
+      },
     });
 
     return {
-        ...result,
-        requested: amount,
-        typeCounts
+      ...result,
+      typeCounts,
     };
+  } finally {
+    agent.destroy();
+  }
 }
 
-// ==========================================
-// GENERATOR 2: BURST TRAFFIC
-// ==========================================
-
-async function generateBurstTraffic({
-    amount,
-    connections = CONNECTIONS,
-    showProgress = true
+async function runBurstActor({
+  actor,
+  baseUrl = DEFAULT_BASE_URL,
+  concurrency = DEFAULT_BURST_CONCURRENCY,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
-    // One synthetic actor produces this entire burst.
-    const actorId = `burst-${randomInteger(100000, 999999)}`;
+  assertIntegerInRange('actor.requests', actor.requests, 1);
+  assertIntegerInRange('concurrency', concurrency, 1);
+  assertIntegerInRange('timeoutMs', timeoutMs, 1);
 
-    const targetUserId = randomUserId();
+  const agent = createAgent(baseUrl, concurrency);
 
-    const result = await runTraffic({
-        amount,
-        connections,
-        showProgress,
+  const query = new URLSearchParams({
+    actor_id: actor.actorId,
+  });
 
-        setupRequest(request, context) {
-            context.currentScenario = {
-                actorId,
-                targetUserId
-            };
+  try {
+    const result = await runRequestBatch({
+      requested: actor.requests,
+      concurrency,
+      baseUrl,
+      agent,
+      timeoutMs,
 
-            request.method = "GET";
-
-            request.path =
-                `/users/${targetUserId}?actor_id=${encodeURIComponent(actorId)}`;
-
-            request.headers = {};
-            request.body = undefined;
-
-            return request;
-        }
+      buildRequest: () => ({
+        method: 'GET',
+        path: `/users/${encodeURIComponent(actor.targetUserId)}?${query.toString()}`,
+      }),
     });
 
     return {
-        ...result,
-        requested: amount,
-        actorId,
-        targetUserId
+      actorId: actor.actorId,
+      targetUserId: actor.targetUserId,
+      ...result,
     };
+  } finally {
+    agent.destroy();
+  }
 }
-
-// ==========================================
-// COMBINED INVALID GENERATOR
-// ==========================================
 
 async function runInvalidTraffic({
-    sensitiveRequests,
-    burstRequests,
-    connections = CONNECTIONS,
-    showProgress = true
-}) {
-    if (!Number.isInteger(sensitiveRequests) || sensitiveRequests < 0) {
-        throw new Error("sensitiveRequests must be a non-negative integer.");
-    }
+  plan,
+  invalidBudget,
+  baseUrl = DEFAULT_BASE_URL,
+  sensitiveConcurrency = DEFAULT_SENSITIVE_CONCURRENCY,
+  burstConcurrency = DEFAULT_BURST_CONCURRENCY,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  planOptions = {},
+} = {}) {
+  const resolvedPlan =
+    plan || createInvalidTrafficPlan({ invalidBudget, ...planOptions });
 
-    if (!Number.isInteger(burstRequests) || burstRequests < 0) {
-        throw new Error("burstRequests must be a non-negative integer.");
-    }
+  assertIntegerInRange('sensitiveConcurrency', sensitiveConcurrency, 1);
+  assertIntegerInRange('burstConcurrency', burstConcurrency, 1);
+  assertIntegerInRange('timeoutMs', timeoutMs, 1);
 
-    console.log("\n======================================");
-    console.log("       INVALID TRAFFIC GENERATOR");
-    console.log("======================================");
+  const sensitivePromise = runSensitiveTraffic({
+    amount: resolvedPlan.sensitiveRequests,
+    baseUrl,
+    concurrency: sensitiveConcurrency,
+    timeoutMs,
+  });
 
-    console.log(`Sensitive requests: ${sensitiveRequests}`);
-    console.log(`Burst requests:     ${burstRequests}`);
+  const burstPromises = resolvedPlan.burstUsers.map((actor) =>
+    runBurstActor({
+      actor,
+      baseUrl,
+      concurrency: burstConcurrency,
+      timeoutMs,
+    }),
+  );
 
-    // Run both traffic types concurrently.
-    const [sensitive, burst] = await Promise.all([
-        generateSensitiveTraffic({
-            amount: sensitiveRequests,
-            connections,
-            showProgress
-        }),
+  const [sensitive, ...burstUsers] = await Promise.all([
+    sensitivePromise,
+    ...burstPromises,
+  ]);
 
-        generateBurstTraffic({
-            amount: burstRequests,
-            connections,
-            showProgress
-        })
-    ]);
+  const burst = burstUsers.reduce(
+    (totals, actor) => {
+      totals.requested += actor.requested;
+      totals.completed += actor.completed;
+      totals.successfulResponses += actor.successfulResponses;
+      totals.transportErrors += actor.transportErrors;
+      totals.timeouts += actor.timeouts;
 
-    return {
-        requested: sensitiveRequests + burstRequests,
-        completed: sensitive.completed + burst.completed,
-        sensitive,
-        burst
-    };
+      for (const [status, count] of Object.entries(actor.statusCounts)) {
+        totals.statusCounts[status] =
+          (totals.statusCounts[status] || 0) + count;
+      }
+
+      return totals;
+    },
+    {
+      requested: 0,
+      completed: 0,
+      successfulResponses: 0,
+      transportErrors: 0,
+      timeouts: 0,
+      statusCounts: {},
+    },
+  );
+
+  return {
+    plan: resolvedPlan,
+
+    sensitive,
+
+    burst: {
+      ...burst,
+      users: burstUsers,
+    },
+
+    totals: {
+      requested: sensitive.requested + burst.requested,
+      completed: sensitive.completed + burst.completed,
+      successfulResponses:
+        sensitive.successfulResponses + burst.successfulResponses,
+      transportErrors:
+        sensitive.transportErrors + burst.transportErrors,
+      timeouts:
+        sensitive.timeouts + burst.timeouts,
+    },
+  };
 }
 
-// ==========================================
-// EXPORTS
-// ==========================================
-
 module.exports = {
-    runInvalidTraffic,
-    generateSensitiveTraffic,
-    generateBurstTraffic,
-    generateSensitiveValue
+  createInvalidTrafficPlan,
+  makeSensitiveValue,
+  runSensitiveTraffic,
+  runBurstActor,
+  runInvalidTraffic,
 };
